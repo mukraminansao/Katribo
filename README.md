@@ -1,11 +1,18 @@
 # KATRIBO — Welcome to Our Backyard
 
-**Live demo:** https://katribo-demo.onrender.com (free hosting: the first visit can take about a minute to wake up)
+**Live site:** https://katribo-ansao.infinityfreeapp.com
 
-## Two ways it runs
+The full version: the real menu and pickup orders are saved in MySQL, staff use the admin dashboard, and GCash and card payments go through Xendit in **test mode**, so no real money is charged. To try a payment, use test card `4000 0000 0000 1091` (any future expiry date, CVN `123`, code `1234`), or press **Proceed to Pay** on Xendit's GCash test page.
 
+**Website-only demo:** https://katribo-demo.onrender.com (sample menu; orders are checked but not saved. Free hosting: the first visit can take about a minute to wake up.)
+
+_A personal concept project, not commissioned by or affiliated with the café._
+
+## Three ways it runs
+
+- **Live site (shared PHP hosting):** the built website, PHP API, admin and MySQL run together on one Apache host, with no Node server. `php-admin/tools/build-deploy.php` builds the upload package; the step-by-step guide is in [`php-admin/LOCAL-WEBSITE.md`](php-admin/LOCAL-WEBSITE.md) under *Going online*. Payment keys live only in the server's git-ignored `admin/private/payments.php` (template: [`payments.php.example`](php-admin/admin/private/payments.php.example)).
 - **Public demo (Render):** the website serves its built-in sample menu and checks every order on the server, but nothing is saved, charged or sent. This happens automatically on Render, or anywhere with `KATRIBO_DEMO=1`.
-- **Connected to the café admin (XAMPP):** the menu and pickup orders come from the PHP + MySQL admin in [`php-admin/`](php-admin/). Staff manage the menu, orders, featured drinks and team accounts there. The website forwards `/api/catalogue` and `/api/place-order` to it through `php-backend.mjs` when `KATRIBO_BACKEND_URL` is set.
+- **Connected to the café admin (XAMPP):** the menu and pickup orders come from the PHP + MySQL admin in [`php-admin/`](php-admin/). Staff manage the menu, orders, featured drinks and team accounts there. The website forwards `/api/catalogue`, `/api/place-order` and `/api/payment-status` to it through `php-backend.mjs` when `KATRIBO_BACKEND_URL` is set. Add a Xendit test key to turn on online GCash and card payments (see *Online payments* in `LOCAL-WEBSITE.md`).
 
 ### Run the connected version locally
 
@@ -78,7 +85,7 @@ public/images/        ← drink photos + original café photos
 
 - **Menu and prices** are a design sample. Drinks without a confirmed price show "Price unavailable" and can't be added to the cart.
 - **Business details** (address, email, phone, hours, socials, map) show as "to be confirmed" until set in `src/data/site.ts`.
-- **Checkout is a demo.** The server validates the order and recalculates every price, but nothing is stored, charged or sent to the café.
+- **Payments are test-only.** The server always validates the order and recalculates every price. On the Render demo nothing is stored or charged. On the live site, orders are saved and GCash and card payments run in Xendit test mode: an order counts as paid only after the server confirms the payment with Xendit, and live payment keys are refused unless explicitly enabled.
 - **Photos:** every drink and pastry uses a 900–1000px square photo; the hero is `public/images/hero-katribo.jpg` (1295 × 1214, with a square crop for phones). Run `npm run check:images` after adding new ones.
 - **Pastries** (Cheesecake, Chocolate Cake) show "Price unavailable" until prices are set in `src/data/menu.ts`.
 
