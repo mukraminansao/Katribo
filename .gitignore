@@ -5,3 +5,6 @@ dist
 *.log
 .env
 dist-server
+
+# Upload packages for shared hosting contain private settings
+php-admin/deploy/

@@ -28,6 +28,17 @@ const SITE = [
     ],
 ];
 
+/**
+ * True when the visitor's browser used HTTPS. Shared hosts (e.g. InfinityFree) terminate HTTPS
+ * at a proxy, so PHP sees plain HTTP and only the proxy's X-Forwarded-Proto header says https.
+ */
+function request_is_https(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') return true;
+    if ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443') return true;
+    return strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0])) === 'https';
+}
+
 /** Currency formatter: Philippine peso. Returns a placeholder for unknown prices. */
 function peso(?int $amount): string
 {

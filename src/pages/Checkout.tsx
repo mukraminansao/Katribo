@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/Icon';
 import { ButtonLink, Img } from '../components/Primitives';
-import { PRODUCT_BY_ID, unitPrice } from '../data/menu';
+import { ONLINE_PAYMENTS, PRODUCT_BY_ID, unitPrice } from '../data/menu';
 import { SITE } from '../data/site';
 import { cart, useCart } from '../lib/cart';
 import { checkoutKey, clearCheckoutKey } from '../lib/checkout-request';
@@ -83,11 +83,17 @@ export default function Checkout() {
       const data = await res.json().catch(() => ({ ok: false, message: 'Unexpected server response.' }));
       if (!res.ok || !data.ok) { setErr(data.fields ?? {}); throw new Error(data.message || 'Could not place the order.'); }
       cart.clear(); cart.setNote(''); clearCheckoutKey();
+      if (data.paymentStatus === 'awaiting_payment' && typeof data.checkoutUrl === 'string') {
+        // Hand over to the provider's hosted page; the order is confirmed on return after a server-side check.
+        location.assign(data.checkoutUrl);
+        return;
+      }
       setDone({ ref: data.ref, name: data.name, total: data.total, pay: method.label });
       scrollTo({ top: 0, behavior: 'smooth' });
     } catch (x) {
       setFormError(x instanceof Error ? x.message : 'Something went wrong. Please try again.');
-    } finally { setBusy(false); }
+      setBusy(false);
+    }
   };
 
   /* ── Confirmation ── */
@@ -142,7 +148,9 @@ export default function Checkout() {
         {soldOutItems.length ? <p role="alert" className="mt-5 rounded-2xl border border-crema/40 p-4 text-[15px] text-crema">{soldOutItems.map(item => PRODUCT_BY_ID[item.id].name).join(', ')} is sold out. <Link to="/cart" className="font-bold underline">Return to your cart</Link> to remove unavailable items.</p> : null}
         {items.length > 0 && <div className="mt-6 animate-rise"><CheckoutSteps current={2} /></div>}
         <p className="mt-6 flex max-w-[640px] items-start gap-3 rounded-2xl border border-white/12 bg-white/[.03] px-4 py-3.5 text-[14.5px] leading-relaxed text-soft">
-          <Icon name="info" size={18} className="mt-0.5 shrink-0" />Your order will be sent to the Katribo team. Payment is made at pickup.
+          <Icon name="info" size={18} className="mt-0.5 shrink-0" />{ONLINE_PAYMENTS.online
+            ? `Your order will be sent to the Katribo team. Pay in cash at pickup, or online with GCash or card through ${ONLINE_PAYMENTS.provider}.${ONLINE_PAYMENTS.testMode ? ' Online payments are in test mode.' : ''}`
+            : 'Your order will be sent to the Katribo team. Payment is made at pickup.'}
         </p>
       </header>
 
@@ -234,8 +242,8 @@ export default function Checkout() {
                 {formError && <p role="alert" className="mt-5 flex gap-2.5 rounded-2xl border border-white/25 px-4 py-3 text-[14.5px]"><Icon name="info" size={17} className="mt-0.5 shrink-0" />{formError}</p>}
                 <button type="submit" disabled={busy || soldOutItems.length > 0} className="btn btn-primary btn-lg mt-6 w-full justify-between gap-3 pl-6 pr-2">
                   {busy
-                    ? <span className="flex flex-1 items-center justify-center gap-2.5"><span className="h-4 w-4 animate-spin rounded-full border-2 border-ink/30 border-t-ink" />Placing order…</span>
-                    : <><span className="flex items-center gap-2.5"><Icon name="check" size={18} stroke={2.6} />Place Order</span><span className="price-chip">{peso(subtotal)}</span></>}
+                    ? <span className="flex flex-1 items-center justify-center gap-2.5"><span className="h-4 w-4 animate-spin rounded-full border-2 border-ink/30 border-t-ink" />{method.online ? 'Opening payment…' : 'Placing order…'}</span>
+                    : <><span className="flex items-center gap-2.5"><Icon name="check" size={18} stroke={2.6} />{method.online ? 'Place Order & Pay' : 'Place Order'}</span><span className="price-chip">{peso(subtotal)}</span></>}
                 </button>
                 <p className="mt-4 flex items-center justify-center gap-2 text-[14px] text-mute">
                   Paying with <span className="inline-flex items-center gap-1.5 font-semibold text-white"><Icon name={method.icon} size={16} />{method.label}</span>

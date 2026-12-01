@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../../includes/config.php';
 
 const ADMIN_IDLE_SECONDS = 1800;
 const ADMIN_MAX_SESSION_SECONDS = 28800;
@@ -30,7 +31,7 @@ function admin_bootstrap(): void
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => admin_base_path(),
-        'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'secure' => request_is_https(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);

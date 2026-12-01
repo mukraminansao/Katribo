@@ -12,13 +12,14 @@ const Menu = lazy(() => import('./pages/Menu'));
 const Drink = lazy(() => import('./pages/Drink'));
 const Cart = lazy(() => import('./pages/Cart'));
 const Checkout = lazy(() => import('./pages/Checkout'));
+const PaymentStatus = lazy(() => import('./pages/PaymentStatus'));
 const About = lazy(() => import('./pages/About'));
 const Gallery = lazy(() => import('./pages/Gallery'));
 const Contact = lazy(() => import('./pages/Contact'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const ROUTES: [string, ComponentType<{ params: Record<string, string> }>][] = [
-  ['/', Home], ['/menu', Menu], ['/menu/:id', Drink], ['/cart', Cart], ['/checkout', Checkout],
+  ['/', Home], ['/menu', Menu], ['/menu/:id', Drink], ['/cart', Cart], ['/checkout', Checkout], ['/checkout/status', PaymentStatus],
   ['/about', About], ['/gallery', Gallery], ['/contact', Contact],
 ];
 

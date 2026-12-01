@@ -25,7 +25,7 @@ function publicImage(image) {
 
 export async function handleCommerce(req, res) {
   const url = new URL(req.url || '/', 'http://localhost');
-  if (!['/api/catalogue', '/api/place-order'].includes(url.pathname) && !url.pathname.startsWith('/media/')) return false;
+  if (!['/api/catalogue', '/api/place-order', '/api/payment-status'].includes(url.pathname) && !url.pathname.startsWith('/media/')) return false;
   const isOrder = url.pathname === '/api/place-order';
   const isMedia = url.pathname.startsWith('/media/');
   const method = isOrder ? 'POST' : 'GET';
@@ -39,7 +39,13 @@ export async function handleCommerce(req, res) {
     reply(res, 403, { ok: false, message: 'Please order from the Katribo website.' });
     return true;
   }
-  let path = isOrder ? 'api/place-order.php' : 'api/catalogue.php';
+  const isPaymentStatus = url.pathname === '/api/payment-status';
+  let path = isOrder ? 'api/place-order.php' : isPaymentStatus ? 'api/payment-status.php' : 'api/catalogue.php';
+  if (isPaymentStatus) {
+    const ref = url.searchParams.get('ref') ?? '';
+    if (!/^KTB-\d{6}-[A-F0-9]{12}$/.test(ref)) { reply(res, 404, { ok: false, message: 'Order not found.' }); return true; }
+    path += '?ref=' + encodeURIComponent(ref);
+  }
   if (isMedia) {
     path = url.pathname.slice('/media/'.length);
     if (!MEDIA.test(path)) { reply(res, 404, { ok: false, message: 'Image not found.' }); return true; }
@@ -59,8 +65,8 @@ export async function handleCommerce(req, res) {
       body = Buffer.concat(chunks);
     }
     const upstream = await fetch(new URL(path, backend), {
-      method: req.method, body, redirect: 'error', signal: AbortSignal.timeout(6000),
-      headers: { Accept: isMedia ? 'image/jpeg' : 'application/json', ...(isOrder ? { 'Content-Type': 'application/json', Origin: backend.origin } : {}) },
+      method: req.method, body, redirect: 'error', signal: AbortSignal.timeout(isMedia ? 6000 : 25000),
+      headers: { Accept: isMedia ? 'image/jpeg' : 'application/json', ...(isOrder ? { 'Content-Type': 'application/json', Origin: backend.origin, 'X-Katribo-Client': String(req.socket.remoteAddress ?? '') } : {}) },
     });
     if (isMedia) {
       if (!upstream.ok || !upstream.headers.get('content-type')?.startsWith('image/')) throw new Error('Photo unavailable.');
@@ -68,14 +74,14 @@ export async function handleCommerce(req, res) {
       res.end(req.method === 'HEAD' ? undefined : Buffer.from(await upstream.arrayBuffer()));
     } else {
       const data = await upstream.json();
-      if (!isOrder && upstream.ok) {
+      if (!isOrder && !isPaymentStatus && upstream.ok) {
         if (!data.ok || !Array.isArray(data.products)) throw new Error('Invalid catalogue response.');
         data.products = data.products.map((p) => ({ ...p, image: publicImage(p.image) }));
       }
       reply(res, upstream.status, data);
     }
   } catch {
-    reply(res, 503, { ok: false, message: isOrder
+    reply(res, 503, { ok: false, message: isPaymentStatus ? 'We could not check your payment right now. Please refresh in a moment.' : isOrder
       ? 'We could not confirm your order. Your cart is kept; retry with the same details.'
       : 'The menu is temporarily unavailable. Please check that Apache and MySQL are running in XAMPP.' });
   }

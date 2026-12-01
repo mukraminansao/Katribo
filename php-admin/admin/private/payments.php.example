@@ -1,0 +1,24 @@
+<?php
+/**
+ * Template for admin/private/payments.php (the real file is git-ignored and Apache-denied).
+ * Copy this file to payments.php and fill in TEST keys. Never commit real keys.
+ *
+ * XENDIT (default): Dashboard (Test mode) → Settings → API Keys → Generate secret key with
+ * Write access for Money-in. Development keys start with xnd_development_ and never move real money.
+ * Optional webhook (public sites only): Settings → Webhooks → "Invoices paid" →
+ * https://<your-site>/api/xendit-webhook.php, and paste the verification token below.
+ *
+ * PAYMONGO (alternative): set 'provider' => 'paymongo' and fill the paymongo_ keys (sk_test_...).
+ *
+ * Leave the key empty to keep GCash/Card as "pay at pickup".
+ * Live keys (xnd_production_..., sk_live_...) are ignored unless allow_live is true.
+ */
+return [
+    'provider' => 'xendit',
+    'xendit_secret_key' => '',
+    'xendit_callback_token' => '',
+    'paymongo_secret_key' => '',
+    'paymongo_webhook_secret' => '',
+    'site_url' => 'http://localhost:10000/',
+    'allow_live' => false,
+];

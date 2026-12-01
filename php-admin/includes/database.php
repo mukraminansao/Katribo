@@ -1,14 +1,23 @@
 <?php
 declare(strict_types=1);
 
-/** XAMPP defaults; override with server environment variables when deploying. */
+/**
+ * Database login. Order of precedence: environment variables, then admin/private/database.php
+ * (Apache-denied; used on shared hosts without environment variables), then XAMPP defaults.
+ */
 function db_settings(): array
 {
-    $env = fn(string $name, string $default): string => getenv($name) === false ? $default : getenv($name);
+    static $file;
+    if ($file === null) {
+        $path = getenv('KATRIBO_DATABASE_FILE') ?: __DIR__ . '/../admin/private/database.php';
+        $file = is_file($path) ? (require $path) : [];
+        if (!is_array($file)) $file = [];
+    }
+    $pick = static fn(string $env, string $key, string $default): string => getenv($env) !== false ? (string) getenv($env) : (string) ($file[$key] ?? $default);
     return [
-        'host' => $env('KATRIBO_DB_HOST', '127.0.0.1'), 'port' => $env('KATRIBO_DB_PORT', '3306'),
-        'name' => $env('KATRIBO_DB_NAME', 'katribo'), 'user' => $env('KATRIBO_DB_USER', 'root'),
-        'password' => $env('KATRIBO_DB_PASSWORD', ''),
+        'host' => $pick('KATRIBO_DB_HOST', 'host', '127.0.0.1'), 'port' => $pick('KATRIBO_DB_PORT', 'port', '3306'),
+        'name' => $pick('KATRIBO_DB_NAME', 'name', 'katribo'), 'user' => $pick('KATRIBO_DB_USER', 'user', 'root'),
+        'password' => $pick('KATRIBO_DB_PASSWORD', 'password', ''),
     ];
 }
 
@@ -61,5 +70,38 @@ function db_migrate(PDO $pdo, array $seed): void
         $mark = $pdo->prepare('UPDATE menu_items SET is_featured=1,featured_rank=? WHERE id=? AND deleted_at IS NULL');
         foreach ($favorites as $rank => $id) $mark->execute([$rank + 1, $id]);
         $pdo->exec('INSERT IGNORE INTO schema_migrations (version) VALUES (3)');
+    }
+    // Online payments. Existing orders keep "pay at pickup".
+    if (!$pdo->query('SELECT version FROM schema_migrations WHERE version=4')->fetchColumn()) {
+        $columns = [
+            'payment_status' => "VARCHAR(20) NOT NULL DEFAULT 'pay_at_pickup' AFTER payment_method",
+            'payment_provider' => 'VARCHAR(16) NULL AFTER payment_status',
+            'payment_checkout_id' => 'VARCHAR(64) NULL UNIQUE AFTER payment_provider',
+            'payment_checkout_url' => 'VARCHAR(500) NULL AFTER payment_checkout_id',
+            'payment_reference' => 'VARCHAR(64) NULL AFTER payment_checkout_url',
+            'paid_at' => 'DATETIME NULL AFTER payment_reference',
+        ];
+        foreach ($columns as $column => $definition) {
+            if (!$pdo->query("SHOW COLUMNS FROM orders LIKE '$column'")->fetch()) $pdo->exec("ALTER TABLE orders ADD COLUMN $column $definition");
+        }
+        $pdo->exec('INSERT IGNORE INTO schema_migrations (version) VALUES (4)');
+    }
+    // Provider-neutral payment columns (an early version of migration 4 used PayMongo-specific names).
+    if (!$pdo->query('SELECT version FROM schema_migrations WHERE version=5')->fetchColumn()) {
+        $renames = ['paymongo_checkout_id' => 'payment_checkout_id VARCHAR(64) NULL', 'paymongo_checkout_url' => 'payment_checkout_url VARCHAR(500) NULL', 'paymongo_payment_id' => 'payment_reference VARCHAR(64) NULL'];
+        foreach ($renames as $old => $definition) {
+            if ($pdo->query("SHOW COLUMNS FROM orders LIKE '$old'")->fetch()) $pdo->exec("ALTER TABLE orders CHANGE COLUMN $old $definition");
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM orders LIKE 'payment_provider'")->fetch()) {
+            $pdo->exec('ALTER TABLE orders ADD COLUMN payment_provider VARCHAR(16) NULL AFTER payment_status');
+            $pdo->exec("UPDATE orders SET payment_provider='paymongo' WHERE payment_checkout_id IS NOT NULL");
+        }
+        $pdo->exec('INSERT IGNORE INTO schema_migrations (version) VALUES (5)');
+    }
+    // Anonymous per-device key (hashed IP) for the public order rate limit.
+    if (!$pdo->query('SELECT version FROM schema_migrations WHERE version=6')->fetchColumn()) {
+        if (!$pdo->query("SHOW COLUMNS FROM orders LIKE 'client_hash'")->fetch()) $pdo->exec('ALTER TABLE orders ADD COLUMN client_hash CHAR(64) NULL AFTER paid_at');
+        if (!$pdo->query("SHOW INDEX FROM orders WHERE Key_name='orders_client'")->fetch()) $pdo->exec('CREATE INDEX orders_client ON orders (client_hash, created_at)');
+        $pdo->exec('INSERT IGNORE INTO schema_migrations (version) VALUES (6)');
     }
 }

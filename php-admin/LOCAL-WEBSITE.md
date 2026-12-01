@@ -53,3 +53,23 @@ The original hero artwork now renders immediately, without the translucent entra
 Backup: `.restoration/search-and-hero-edge-20261029-054750/`. Typecheck/build and ten search-matching checks pass. Browser checks covered result navigation, full results, empty matches, clear, shortcuts, focus, dismissal and 320x568, 390x844, 820x1180 and desktop layouts. Preview images: `.restoration/hero-edge-fixed.png` and `.restoration/modern-search-preview.png`. No commerce API or database changes were required.
 
 The five remaining legacy drink crops (Cold Brew, Espresso, Hazelnut Latte, Hot Latte and Hojicha Latte) are no longer displayed on the customer website. A neutral vector placeholder replaces those specific image URLs across menu cards, search, details and cart views. Drinks and their prices remain in the catalogue, and future replacement image URLs display normally. Original image files and database records are preserved. Source backup: `.restoration/low-resolution-photos-20261029-055755/`.
+
+## Online payments (Xendit or PayMongo)
+
+GCash and Card can be paid online through a hosted payment page. **Xendit** is the default provider; PayMongo is also supported (its new sign-ups were paused in December 2026). Cash is always paid at pickup. With no key configured, the site behaves exactly as before: every method is paid at pickup.
+
+1. Create a Xendit account at https://dashboard.xendit.co/register and verify your email. Business activation is not needed for test mode.
+2. With **Test mode** on, open Settings → API Keys → **Generate secret key**, give it **Write** access for Money-in (invoices) and copy it (`xnd_development_…`).
+3. Paste it as `xendit_secret_key` in `admin/private/payments.php` (blocked from the web). Development keys never move real money. Live keys (`xnd_production_…`, `sk_live_…`) are ignored unless `allow_live` is `true`.
+4. Reload the website. GCash/Card show "Pay online now". Placing an order saves it as **Awaiting online payment** and opens the Xendit payment page; test mode lets you simulate the payment there. The customer returns to `/checkout/status`, where the server asks Xendit for the invoice and marks the order **Paid** only if the status, amount, currency and order reference all match.
+5. Optional, for a public site: in Xendit Settings → Webhooks, set "Invoices paid" to `/Katribo/api/xendit-webhook.php` and paste the verification token as `xendit_callback_token`. Callbacks are checked against the token and re-confirmed with Xendit. On localhost, Xendit cannot reach the webhook; the customer's return confirms the payment instead.
+
+To use PayMongo instead, set `'provider' => 'paymongo'` and fill `paymongo_secret_key` (and optionally `paymongo_webhook_secret`, webhook URL `/Katribo/api/paymongo-webhook.php`). Each order remembers the provider it was created with.
+
+Admin order details, order tables and prep slips show Paid / Unpaid / Payment at pickup. An order whose online payment is never completed stays "Awaiting online payment"; collect payment at pickup or cancel it.
+
+Checks: `C:\xampp\php\php.exe tools/check-payments.php` runs 66 checks against a local mock of both APIs (`tools/payments-mock.php`) using a disposable database. It covers forged/stale webhooks and wrong tokens; underpayments, wrong currency, expired or failed payments and invoices for other orders; retries reusing one payment page; outages; rejected keys; live-key refusal; and the Node storefront bridge. Backups from before these changes (files and database) are in `.restoration/paymongo-20261202/`. Migrations 4 and 5 add only payment columns; existing orders default to pay at pickup.
+
+## Going online (InfinityFree)
+
+`tools/build-deploy.php` builds an Apache-only package in `deploy/infinityfree/` (website, PHP API, admin, photos, private settings and a menu-only database file); the step-by-step guide is `deploy/UPLOAD-GUIDE.md`. Online there is no Node server: `.htaccess` routes `/api/catalogue`, `/api/place-order` and `/api/payment-status` to PHP and serves menu photos, and blocks private folders. The database login can come from `admin/private/database.php`; HTTPS behind the host's proxy is detected; new orders are limited per device (6 per 10 minutes) and site-wide (120 per hour). The package was verified on a separate local Apache instance with a fresh database imported from the SQL file, including a real Xendit test payment and 403s for all private paths. The `deploy/` folder is Apache-denied and contains test keys and the admin login file: keep it out of GitHub.

@@ -13,10 +13,10 @@ if (!isset($admin, $catalogue) || !defined('KATRIBO_ADMIN_VIEW')) { http_respons
     <meta name="admin-role" content="<?= e($admin['role'] ?? 'owner') ?>">
     <title>Dashboard · KATRIBO Admin</title>
     <link rel="icon" href="assets/katribo-profile.png" type="image/png">
-    <link rel="stylesheet" href="assets/admin.css?v=12">
+    <link rel="stylesheet" href="assets/admin.css?v=13">
     <script id="admin-catalogue" type="application/json"><?= json_encode($catalogue, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
     <script src="assets/order-alerts.js?v=2" defer></script>
-    <script src="assets/admin.js?v=16" defer></script>
+    <script src="assets/admin.js?v=17" defer></script>
     <script src="assets/session-guard.js?v=1" defer></script>
 </head>
 <body>

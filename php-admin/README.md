@@ -36,7 +36,7 @@ The `katribo` database has been initialized locally with 26 existing menu items 
 - **Size/add-on prices** (Large +₱20, add-ons +₱20/₱30) are the sample values from the reference.
 - **Menu list** is the design brief's sample, not a verified KATRIBO menu.
 - **Address, email, phone, hours, social links, map** are empty → shown as dashed "to be confirmed" tags.
-- **Checkout** posts to `api/place-order.php`, validates details, recalculates prices using MySQL, and saves the order and its lines in one transaction. A confirmation is returned only after commit. Retrying an unchanged request returns the same order. Orders appear as Pending in Admin; online payments and email/SMS notifications are not connected.
+- **Checkout** posts to `api/place-order.php`, validates details, recalculates prices using MySQL, and saves the order and its lines in one transaction. A confirmation is returned only after commit. Retrying an unchanged request returns the same order. Orders appear as Pending in Admin. GCash/card can be paid online through Xendit (or PayMongo) once a test key is added (see LOCAL-WEBSITE.md); email/SMS notifications are not connected.
 - **Seed prices and product descriptions remain unverified design content.** Review them in Menu Management before accepting customer orders.
 - **Contact form** validates but isn't connected to an inbox. Set `email` in `config.php` and it will
   open the visitor's email app with the message pre-filled.

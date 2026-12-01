@@ -93,8 +93,11 @@ export let PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.
 const RETIRED_PHOTOS = new Set(['cold-brew', 'espresso', 'hazelnut-latte', 'hot-latte', 'hojicha-latte']
   .map((name) => `/media/assets/img/drinks/${name}.jpg`));
 
+/** Whether GCash/card are paid online, and through which provider (set by the server). */
+export let ONLINE_PAYMENTS: { online: boolean; testMode: boolean; provider: string } = { online: false, testMode: false, provider: '' };
+
 /** Called before importing App/cart: the live admin menu replaces every sample entry. */
-export function installCatalogue(data: { products: Product[]; sizes: typeof SIZES; addons: typeof ADDONS }) {
+export function installCatalogue(data: { products: Product[]; sizes: typeof SIZES; addons: typeof ADDONS; payments?: { online?: unknown; testMode?: unknown; provider?: unknown } }) {
   if (!Array.isArray(data.products) || !Array.isArray(data.sizes) || !Array.isArray(data.addons)) throw new Error('Invalid menu response.');
   const categories: Category[] = ['Coffee', 'Milkshake', 'Latte', 'Macchiato', 'Specialty', 'Pastries'];
   const products = data.products.map((p) => {
@@ -115,6 +118,8 @@ export function installCatalogue(data: { products: Product[]; sizes: typeof SIZE
   PRODUCT_BY_ID = Object.fromEntries(products.map((p) => [p.id, p]));
   SIZES = data.sizes;
   ADDONS = data.addons;
+  const provider = typeof data.payments?.provider === 'string' && /^[A-Za-z ]{1,20}$/.test(data.payments.provider) ? data.payments.provider : 'our payment partner';
+  ONLINE_PAYMENTS = { online: data.payments?.online === true, testMode: data.payments?.testMode === true, provider };
 }
 
 export const pick = (ids: string[]) => ids.map((id) => PRODUCT_BY_ID[id]).filter(Boolean) as Product[];

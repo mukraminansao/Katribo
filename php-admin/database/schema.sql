@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS orders (
     note VARCHAR(300) NOT NULL DEFAULT '',
     fulfilment VARCHAR(16) NOT NULL DEFAULT 'pickup',
     payment_method VARCHAR(16) NULL,
+    payment_status VARCHAR(20) NOT NULL DEFAULT 'pay_at_pickup',
+    payment_provider VARCHAR(16) NULL,
+    payment_checkout_id VARCHAR(64) NULL UNIQUE,
+    payment_checkout_url VARCHAR(500) NULL,
+    payment_reference VARCHAR(64) NULL,
+    paid_at DATETIME NULL,
+    client_hash CHAR(64) NULL,
     total INT UNSIGNED NOT NULL,
     status ENUM('Pending','Processing','Completed','Cancelled') NOT NULL DEFAULT 'Pending',
     version INT UNSIGNED NOT NULL DEFAULT 1,
@@ -45,7 +52,8 @@ CREATE TABLE IF NOT EXISTS orders (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX orders_created (created_at),
     INDEX orders_status (status),
-    INDEX orders_customer (customer_phone)
+    INDEX orders_customer (customer_phone),
+    INDEX orders_client (client_hash, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS order_items (

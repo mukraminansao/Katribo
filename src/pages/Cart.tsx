@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import { Icon, type IconName } from '../components/Icon';
 import { ButtonLink, Img, PageHeader, Reveal, SectionHead, Stepper } from '../components/Primitives';
 import { ProductCard } from '../components/ProductCard';
-import { PRODUCT_BY_ID, pick, unitPrice } from '../data/menu';
+import { ONLINE_PAYMENTS, PRODUCT_BY_ID, pick, unitPrice } from '../data/menu';
 import { SITE } from '../data/site';
 import { cart, useCart, type CartItem } from '../lib/cart';
 import { Link } from '../lib/router';
@@ -44,10 +44,20 @@ export function Totals({ subtotal, className }: { subtotal: number; className?: 
 }
 
 /** Payment methods shown at checkout (UI only for now — no online payment is processed). */
-export const PAYMENTS: { id: 'cash' | 'gcash' | 'card'; label: string; sub: string; hint: string; icon: IconName }[] = [
-  { id: 'cash', label: 'Cash', sub: 'Pay at the counter', hint: 'Pay in cash at the counter when you pick up your order.', icon: 'cash' },
-  { id: 'gcash', label: 'GCash', sub: 'Pay at pickup', hint: 'GCash selected for pickup. Confirm availability with the team at the counter; no online payment is collected.', icon: 'wallet' },
-  { id: 'card', label: 'Card', sub: 'Pay at pickup', hint: 'Card selected for pickup. Confirm availability with the team at the counter; no online payment is collected.', icon: 'card' },
+const TEST_TIPS = {
+  gcash: " Test mode: no real money is charged. On the test page, press 'Proceed to Pay'.",
+  card: ' Test mode: no real money is charged. Use test card 4000 0000 0000 1091, any future expiry date, CVN 123, and code 1234 when asked.',
+};
+const ONLINE_HINT = (what: string, method: keyof typeof TEST_TIPS) => `You'll pay with ${what} on ${ONLINE_PAYMENTS.provider}'s secure page right after placing the order. The team prepares it once payment is confirmed.`
+  + (ONLINE_PAYMENTS.testMode ? TEST_TIPS[method] : '');
+export const PAYMENTS: { id: 'cash' | 'gcash' | 'card'; label: string; sub: string; hint: string; icon: IconName; online: boolean }[] = [
+  { id: 'cash', label: 'Cash', sub: 'Pay at the counter', hint: 'Pay in cash at the counter when you pick up your order.', icon: 'cash', online: false },
+  ONLINE_PAYMENTS.online
+    ? { id: 'gcash', label: 'GCash', sub: 'Pay online now', hint: ONLINE_HINT('GCash', 'gcash'), icon: 'wallet', online: true }
+    : { id: 'gcash', label: 'GCash', sub: 'Pay at pickup', hint: 'GCash selected for pickup. Confirm availability with the team at the counter; no online payment is collected.', icon: 'wallet', online: false },
+  ONLINE_PAYMENTS.online
+    ? { id: 'card', label: 'Card', sub: 'Pay online now', hint: ONLINE_HINT('your debit or credit card', 'card'), icon: 'card', online: true }
+    : { id: 'card', label: 'Card', sub: 'Pay at pickup', hint: 'Card selected for pickup. Confirm availability with the team at the counter; no online payment is collected.', icon: 'card', online: false },
 ];
 export type PaymentId = (typeof PAYMENTS)[number]['id'];
 
