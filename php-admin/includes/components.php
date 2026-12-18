@@ -65,17 +65,22 @@ function section_head(string $title, ?string $sub = null, ?string $link = null, 
 function product_card(array $p, bool $lazy = true): string
 {
     $hasPrice = $p['price'] !== null;
+    $soldOut = $p['soldOut'] ?? false;
     $priceCls = $hasPrice ? 'card-price' : 'card-price is-unavailable';
-    $btn = $hasPrice && !($p['soldOut'] ?? false)
-        ? '<button type="button" class="icon-btn add-btn" data-add="' . e($p['id']) . '" aria-label="Add ' . e($p['name']) . ' to cart">' . icon('plus', 18) . '</button>'
-        : '<button type="button" class="icon-btn add-btn" disabled aria-label="' . e($p['name']) . ' — price unavailable, cannot be added yet" title="Price unavailable">' . icon('plus', 18) . '</button>';
-    if ($p['soldOut'] ?? false) $btn = '<button type="button" class="icon-btn add-btn" disabled aria-label="' . e($p['name']) . ' — sold out" title="Sold out">' . icon('plus', 18) . '</button>';
+
+    if ($soldOut) {
+        $btn = '<button type="button" class="icon-btn add-btn" disabled aria-label="' . e($p['name']) . ' — sold out" title="Sold out">' . icon('plus', 18) . '</button>';
+    } elseif ($hasPrice) {
+        $btn = '<button type="button" class="icon-btn add-btn" data-add="' . e($p['id']) . '" aria-label="Add ' . e($p['name']) . ' to cart">' . icon('plus', 18) . '</button>';
+    } else {
+        $btn = '<button type="button" class="icon-btn add-btn" disabled aria-label="' . e($p['name']) . ' — price unavailable, cannot be added yet" title="Price unavailable">' . icon('plus', 18) . '</button>';
+    }
 
     return '<article class="product-card" data-category="' . e($p['category']) . '" data-noncoffee="' . ($p['nonCoffee'] ? '1' : '0') . '">'
         . '<a class="card-media" href="drink.php?id=' . e($p['id']) . '" aria-label="View ' . e($p['name']) . '">'
         . '<img src="' . e($p['image']) . '" alt="' . e($p['name']) . ' in a KATRIBO cup" ' . ($lazy ? 'loading="lazy" ' : '') . 'width="1200" height="1500"></a>'
         . '<div class="card-body"><div class="card-text">'
         . '<h3 class="card-name"><a href="drink.php?id=' . e($p['id']) . '">' . e($p['name']) . '</a></h3>'
-        . '<p class="' . $priceCls . '">' . e(peso($p['price'])) . '</p>' . (($p['soldOut'] ?? false) ? '<p class="price-unavailable-note">Sold out</p>' : '') . '</div>'
+        . '<p class="' . $priceCls . '">' . e(peso($p['price'])) . '</p>' . ($soldOut ? '<p class="price-unavailable-note">Sold out</p>' : '') . '</div>'
         . $btn . '</div></article>';
 }

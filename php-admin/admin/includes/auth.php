@@ -4,7 +4,12 @@ require_once __DIR__ . '/../../includes/config.php';
 
 const ADMIN_IDLE_SECONDS = 1800;
 const ADMIN_MAX_SESSION_SECONDS = 28800;
-const ADMIN_STORE_PREFIX = "<?php http_response_code(404); exit; ?>\n";
+const ADMIN_STORE_PREFIX = "<?php http_response_code(404); exit; ?>\n"; // makes the JSON store unreadable over HTTP
+const ADMIN_LOGIN_WINDOW_SECONDS = 900;  // failed sign-ins are counted per 15 minutes
+const ADMIN_LOGIN_LIMIT_PER_IP = 5;
+const ADMIN_LOGIN_LIMIT_PER_ACCOUNT = 20;
+/** A well-formed bcrypt hash tied to no account: unknown emails still pay the password_verify() cost. */
+const ADMIN_DUMMY_PASSWORD_HASH = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
 
 function admin_base_path(): string
 {
@@ -60,13 +65,7 @@ function admin_state(callable $operation, bool $write = false): mixed
             $raw = @file_get_contents($path);
             if ($raw === false || !str_starts_with($raw, ADMIN_STORE_PREFIX)) throw new RuntimeException('Invalid administrator storage.');
             $state = json_decode(substr($raw, strlen(ADMIN_STORE_PREFIX)), true, 512, JSON_THROW_ON_ERROR);
-            if (!is_array($state) || ($state['version'] ?? null) !== 1 || !array_key_exists('owner', $state) || !is_array($state['attempts'] ?? null)) throw new RuntimeException('Invalid administrator storage.');
-            $owner = $state['owner'];
-            if ($owner !== null && (!is_array($owner) || !isset($owner['id'], $owner['name'], $owner['email'], $owner['hash'], $owner['auth_version']))) throw new RuntimeException('Invalid administrator account.');
-            if (isset($state['users']) && !is_array($state['users'])) throw new RuntimeException('Invalid team accounts.');
-            foreach ($state['users'] ?? [] as $id => $user) {
-                if (!is_array($user) || !isset($user['id'], $user['name'], $user['email'], $user['hash'], $user['auth_version'], $user['role'], $user['active']) || $id !== $user['id'] || !in_array($user['role'], ['manager', 'staff'], true) || !is_bool($user['active']) || ($owner && $id === $owner['id'])) throw new RuntimeException('Invalid team account.');
-            }
+            admin_validate_state($state);
         }
         $result = $operation($state);
         if ($write) {
@@ -82,6 +81,28 @@ function admin_state(callable $operation, bool $write = false): mixed
         if ($temp !== null && is_file($temp)) unlink($temp);
         flock($lock, LOCK_UN);
         fclose($lock);
+    }
+}
+
+/** Refuse to use a store that was edited by hand or damaged, rather than guessing. */
+function admin_validate_state(mixed $state): void
+{
+    if (!is_array($state) || ($state['version'] ?? null) !== 1 || !array_key_exists('owner', $state) || !is_array($state['attempts'] ?? null)) {
+        throw new RuntimeException('Invalid administrator storage.');
+    }
+    $owner = $state['owner'];
+    if ($owner !== null && (!is_array($owner) || !isset($owner['id'], $owner['name'], $owner['email'], $owner['hash'], $owner['auth_version']))) {
+        throw new RuntimeException('Invalid administrator account.');
+    }
+    if (isset($state['users']) && !is_array($state['users'])) throw new RuntimeException('Invalid team accounts.');
+    foreach ($state['users'] ?? [] as $id => $user) {
+        $valid = is_array($user)
+            && isset($user['id'], $user['name'], $user['email'], $user['hash'], $user['auth_version'], $user['role'], $user['active'])
+            && $id === $user['id']
+            && in_array($user['role'], ['manager', 'staff'], true)
+            && is_bool($user['active'])
+            && !($owner && $id === $owner['id']);
+        if (!$valid) throw new RuntimeException('Invalid team account.');
     }
 }
 
@@ -140,23 +161,38 @@ function admin_attempt_login(string $email, string $password, string $ip): array
     return admin_state(function (array &$state) use ($email, $password, $ip): array {
         $now = time();
         foreach ($state['attempts'] as $key => $attempt) {
-            if ($now - $attempt['start'] >= 900) unset($state['attempts'][$key]);
+            if ($now - $attempt['start'] >= ADMIN_LOGIN_WINDOW_SECONDS) unset($state['attempts'][$key]);
         }
-        $limits = ['ip:' . hash('sha256', $ip) => 5, 'account:' . hash('sha256', $email) => 20];
+        $limits = ['ip:' . hash('sha256', $ip) => ADMIN_LOGIN_LIMIT_PER_IP, 'account:' . hash('sha256', $email) => ADMIN_LOGIN_LIMIT_PER_ACCOUNT];
         foreach ($limits as $key => $limit) {
             $attempt = $state['attempts'][$key] ?? null;
-            if ($attempt !== null && $attempt['count'] >= $limit) return ['ok' => false, 'retry_after' => max(1, 900 - ($now - $attempt['start']))];
+            if ($attempt !== null && $attempt['count'] >= $limit) return ['ok' => false, 'retry_after' => max(1, ADMIN_LOGIN_WINDOW_SECONDS - ($now - $attempt['start']))];
         }
-        $owner = null; $userKey = null;
-        if ($state['owner'] !== null && hash_equals($state['owner']['email'], $email)) $owner = $state['owner'];
-        else foreach ($state['users'] ?? [] as $id => $user) if (hash_equals($user['email'], $email)) { $owner = $user; $userKey = $id; break; }
+        // $owner is the matching account (the owner or a team member); $userKey is set for team members.
+        $owner = null;
+        $userKey = null;
+        if ($state['owner'] !== null && hash_equals($state['owner']['email'], $email)) {
+            $owner = $state['owner'];
+        } else {
+            foreach ($state['users'] ?? [] as $id => $user) {
+                if (hash_equals($user['email'], $email)) {
+                    $owner = $user;
+                    $userKey = $id;
+                    break;
+                }
+            }
+        }
         // A valid dummy hash keeps an unknown email on the password verification path.
-        $hash = $owner['hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
+        $hash = $owner['hash'] ?? ADMIN_DUMMY_PASSWORD_HASH;
         $validPassword = strlen($password) <= 72 && !str_contains($password, "\0");
         $verified = password_verify($validPassword ? $password : '', $hash);
         if ($owner !== null && ($owner['active'] ?? true) && hash_equals($owner['email'], $email) && strlen($email) <= 254 && $verified && $validPassword) {
             foreach ($limits as $key => $_) unset($state['attempts'][$key]);
-            if ($userKey === null) $account =& $state['owner']; else $account =& $state['users'][$userKey];
+            if ($userKey === null) {
+                $account =& $state['owner'];
+            } else {
+                $account =& $state['users'][$userKey];
+            }
             if (password_needs_rehash($hash, PASSWORD_DEFAULT)) $account['hash'] = password_hash($password, PASSWORD_DEFAULT);
             $account['last_login_at'] = $now;
             return ['ok' => true, 'owner' => $account];

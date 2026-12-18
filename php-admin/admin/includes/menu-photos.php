@@ -22,13 +22,21 @@ function admin_store_menu_photo(array $upload): string
     if (!$source) throw new ShopError(422, 'This photo could not be read. Try another JPG, PNG or WebP file.');
     $canvas = null;
     try {
+        // Apply the camera's EXIF orientation so phone photos are not saved sideways.
         $orientation = $info[2] === IMAGETYPE_JPEG && function_exists('exif_read_data') ? (int) ((@exif_read_data($file)['Orientation'] ?? 1)) : 1;
         $angle = match ($orientation) { 3 => 180, 5, 6 => -90, 7, 8 => 90, default => 0 };
-        if ($angle) { $rotated = imagerotate($source, $angle, 0); if (!$rotated) throw new ShopError(422, 'This photo could not be rotated. Try another file.'); imagedestroy($source); $source = $rotated; }
+        if ($angle) {
+            $rotated = imagerotate($source, $angle, 0);
+            if (!$rotated) throw new ShopError(422, 'This photo could not be rotated. Try another file.');
+            imagedestroy($source);
+            $source = $rotated;
+        }
         if (in_array($orientation, [2, 5, 7], true)) imageflip($source, IMG_FLIP_HORIZONTAL);
         if ($orientation === 4) imageflip($source, IMG_FLIP_VERTICAL);
+        // Downscale to at most 1600px on the long edge and flatten transparency onto the site's dark background.
         $ratio = min(1, 1600 / max(imagesx($source), imagesy($source)));
-        $width = max(1, (int) round(imagesx($source) * $ratio)); $height = max(1, (int) round(imagesy($source) * $ratio));
+        $width = max(1, (int) round(imagesx($source) * $ratio));
+        $height = max(1, (int) round(imagesy($source) * $ratio));
         $canvas = imagecreatetruecolor($width, $height);
         imagefill($canvas, 0, 0, imagecolorallocate($canvas, 19, 17, 14));
         imagecopyresampled($canvas, $source, 0, 0, 0, 0, $width, $height, imagesx($source), imagesy($source));
@@ -36,7 +44,10 @@ function admin_store_menu_photo(array $upload): string
         $relative = 'assets/img/uploads/menu-' . bin2hex(random_bytes(16)) . '.jpg';
         $directory = dirname(__DIR__, 2) . '/assets/img/uploads';
         if (!is_dir($directory) || !is_writable($directory)) throw new ShopError(503, 'The menu photo folder is not writable. Check the server folder permissions.');
-        if (!imagejpeg($canvas, dirname(__DIR__, 2) . '/' . $relative, 88)) { @unlink(dirname(__DIR__, 2) . '/' . $relative); throw new ShopError(503, 'The photo could not be saved. Please try again.'); }
+        if (!imagejpeg($canvas, dirname(__DIR__, 2) . '/' . $relative, 88)) {
+            @unlink(dirname(__DIR__, 2) . '/' . $relative);
+            throw new ShopError(503, 'The photo could not be saved. Please try again.');
+        }
         return $relative;
     } finally {
         imagedestroy($source);

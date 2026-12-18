@@ -8,8 +8,15 @@ require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/payments.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
-$respond = static function (int $status, string $message): never { http_response_code($status); echo json_encode(['message' => $message]); exit; };
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Allow: POST'); $respond(405, 'Method not allowed.'); }
+$respond = static function (int $status, string $message): never {
+    http_response_code($status);
+    echo json_encode(['message' => $message]);
+    exit;
+};
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    $respond(405, 'Method not allowed.');
+}
 if (!payment_provider_ready('paymongo') || payment_settings()['paymongo_webhook_secret'] === '') $respond(503, 'Webhook not configured.');
 $body = (string) file_get_contents('php://input', false, null, 0, 262145);
 if (strlen($body) > 262144) $respond(413, 'Too large.');
@@ -24,9 +31,9 @@ try {
     $pdo = db();
     $row = payment_order_row($pdo, 'payment_checkout_id', $sessionId);
     if (!$row || $row['payment_provider'] !== 'paymongo') $respond(200, 'Unknown checkout.');
-    $status = payment_sync($pdo, $row);
+    if (payment_sync($pdo, $row) === 'paid') $respond(200, 'Order paid.');
     // Not yet confirmed by PayMongo's API: fail so PayMongo redelivers later.
-    $status === 'paid' ? $respond(200, 'Order paid.') : $respond(500, 'Payment not confirmed yet.');
+    $respond(500, 'Payment not confirmed yet.');
 } catch (Throwable $error) {
     error_log('Katribo PayMongo webhook error: ' . $error->getMessage());
     $respond(500, 'Retry later.'); // PayMongo retries failed deliveries.

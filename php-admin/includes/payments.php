@@ -17,6 +17,7 @@ require_once __DIR__ . '/orders.php';
 const PAYMENT_ONLINE_METHODS = ['gcash', 'card'];
 const PAYMENT_PROVIDERS = ['xendit' => 'Xendit', 'paymongo' => 'PayMongo'];
 
+/** Payment settings: environment variables win over admin/private/payments.php. Cached per request. */
 function payment_settings(): array
 {
     static $settings;
@@ -68,12 +69,14 @@ function payment_active_provider(): ?string
     return isset(PAYMENT_PROVIDERS[$p]) && payment_provider_ready($p) ? $p : null;
 }
 
+/** What the storefront may know: whether online payment is on, in test mode, and with whom. Never keys. */
 function payment_public_status(): array
 {
     $p = payment_active_provider();
     return ['online' => $p !== null, 'testMode' => $p !== null && payment_key_mode($p) === 'test', 'provider' => $p ? PAYMENT_PROVIDERS[$p] : null];
 }
 
+/** JSON request to a provider API with the secret key as Basic auth. Throws on network or HTTP errors. */
 function payment_http(string $provider, string $method, string $path, ?array $body = null): array
 {
     $s = payment_settings();
@@ -92,8 +95,13 @@ function payment_http(string $provider, string $method, string $path, ?array $bo
     if ($body !== null) $options[CURLOPT_POSTFIELDS] = json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     curl_setopt_array($curl, $options);
     $raw = curl_exec($curl);
-    if ($raw === false) { $error = curl_error($curl); curl_close($curl); throw new RuntimeException(PAYMENT_PROVIDERS[$provider] . ' unreachable: ' . $error); }
-    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE); curl_close($curl);
+    if ($raw === false) {
+        $error = curl_error($curl);
+        curl_close($curl);
+        throw new RuntimeException(PAYMENT_PROVIDERS[$provider] . ' unreachable: ' . $error);
+    }
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    curl_close($curl);
     $data = json_decode((string) $raw, true);
     if ($status < 200 || $status >= 300 || !is_array($data)) {
         $detail = is_array($data) ? (string) ($data['message'] ?? $data['error_code'] ?? $data['errors'][0]['detail'] ?? '') : '';
@@ -102,6 +110,7 @@ function payment_http(string $provider, string $method, string $path, ?array $bo
     return $data;
 }
 
+/** Fetch an order row by reference or provider checkout id, optionally locking it (inside a transaction). */
 function payment_order_row(PDO $pdo, string $column, string $value, bool $lock = false): ?array
 {
     if (!in_array($column, ['reference', 'payment_checkout_id'], true)) throw new InvalidArgumentException('Invalid lookup.');
@@ -134,16 +143,21 @@ function payment_start(PDO $pdo, array $confirmation): array
             $row['payment_checkout_url'] = $checkout['url'];
         }
         $pdo->commit();
-    } catch (Throwable $error) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $error; }
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
     $confirmation['paymentStatus'] = $row['payment_status'];
     if ($row['payment_status'] === 'awaiting_payment') $confirmation['checkoutUrl'] = $row['payment_checkout_url'];
     return $confirmation;
 }
 
+/** Create the provider's hosted payment page for a saved order. Returns ['id' => ..., 'url' => ...]. */
 function payment_create_checkout(PDO $pdo, array $row): array
 {
     $order = orders_read($pdo, (int) $row['id'])[0];
-    $lines = []; $sum = 0;
+    $lines = [];
+    $sum = 0;
     foreach ($order['lines'] as $line) {
         $details = array_filter([$line['size'] !== 'Regular' ? $line['size'] : '', implode(', ', $line['addons'])]);
         $lines[] = ['name' => mb_substr($line['name'] . ($details ? ' (' . implode('; ', $details) . ')' : ''), 0, 255), 'unit' => $line['unit'], 'qty' => $line['qty']];
@@ -162,7 +176,8 @@ function payment_create_checkout(PDO $pdo, array $row): array
         ];
         if ($row['customer_email'] !== '') $body['payer_email'] = $row['customer_email'];
         $data = payment_http('xendit', 'POST', '/v2/invoices', $body);
-        $id = $data['id'] ?? null; $url = $data['invoice_url'] ?? null;
+        $id = $data['id'] ?? null;
+        $url = $data['invoice_url'] ?? null;
         if (($data['external_id'] ?? null) !== $row['reference'] || ($data['amount'] ?? null) != $row['total']) throw new RuntimeException('Unexpected Xendit invoice response.');
     } else {
         $body = ['data' => ['attributes' => [
@@ -173,7 +188,8 @@ function payment_create_checkout(PDO $pdo, array $row): array
             'billing' => array_filter(['name' => $row['customer_name'], 'phone' => $row['customer_phone'], 'email' => $row['customer_email']]),
         ]]];
         $data = payment_http('paymongo', 'POST', '/v1/checkout_sessions', $body);
-        $id = $data['data']['id'] ?? null; $url = $data['data']['attributes']['checkout_url'] ?? null;
+        $id = $data['data']['id'] ?? null;
+        $url = $data['data']['attributes']['checkout_url'] ?? null;
     }
     $local = str_starts_with(payment_settings()[$row['payment_provider'] . '_api'], 'http://127.0.0.1');
     if (!is_string($id) || !preg_match('/^[A-Za-z0-9_-]{6,64}$/D', $id) || !is_string($url) || (!str_starts_with($url, 'https://') && !$local)) {
@@ -189,7 +205,9 @@ function payment_create_checkout(PDO $pdo, array $row): array
 function payment_sync(PDO $pdo, array $row): string
 {
     $provider = $row['payment_provider'] ?? '';
-    if ($row['payment_status'] !== 'awaiting_payment' || !$row['payment_checkout_id'] || !isset(PAYMENT_PROVIDERS[$provider]) || !payment_provider_ready($provider)) return $row['payment_status'];
+    $checkable = $row['payment_status'] === 'awaiting_payment' && $row['payment_checkout_id']
+        && isset(PAYMENT_PROVIDERS[$provider]) && payment_provider_ready($provider);
+    if (!$checkable) return $row['payment_status'];
     $paymentId = $provider === 'xendit' ? xendit_paid_reference($row) : paymongo_paid_reference($row);
     if ($paymentId === null) return $row['payment_status'];
     $q = $pdo->prepare("UPDATE orders SET payment_status='paid',payment_reference=?,paid_at=UTC_TIMESTAMP(),version=version+1 WHERE id=? AND payment_status='awaiting_payment'");
@@ -197,28 +215,33 @@ function payment_sync(PDO $pdo, array $row): string
     return 'paid';
 }
 
+/** Xendit payment id when the invoice is paid in full for this order, otherwise null. */
 function xendit_paid_reference(array $row): ?string
 {
     $inv = payment_http('xendit', 'GET', '/v2/invoices/' . rawurlencode($row['payment_checkout_id']));
     if (($inv['id'] ?? null) !== $row['payment_checkout_id'] || ($inv['external_id'] ?? null) !== $row['reference']) {
-        error_log('Katribo Xendit invoice mismatch for ' . $row['reference']); return null;
+        error_log('Katribo Xendit invoice mismatch for ' . $row['reference']);
+        return null;
     }
     if (!in_array($inv['status'] ?? '', ['PAID', 'SETTLED'], true)) return null;
     $amount = $inv['paid_amount'] ?? $inv['amount'] ?? null;
     if (!is_numeric($amount) || (float) $amount != (int) $row['total'] || (float) ($inv['amount'] ?? -1) != (int) $row['total']
         || strtoupper((string) ($inv['currency'] ?? '')) !== 'PHP') {
-        error_log('Katribo Xendit amount/currency mismatch for ' . $row['reference']); return null;
+        error_log('Katribo Xendit amount/currency mismatch for ' . $row['reference']);
+        return null;
     }
     return (string) ($inv['payment_id'] ?? $inv['id']);
 }
 
+/** PayMongo payment id when the checkout session holds a matching paid payment, otherwise null. */
 function paymongo_paid_reference(array $row): ?string
 {
     $session = payment_http('paymongo', 'GET', '/v1/checkout_sessions/' . rawurlencode($row['payment_checkout_id']))['data'] ?? [];
     $attrs = $session['attributes'] ?? [];
     $live = payment_key_mode('paymongo') === 'live';
     if (($session['id'] ?? null) !== $row['payment_checkout_id'] || ($attrs['reference_number'] ?? null) !== $row['reference'] || (bool) ($attrs['livemode'] ?? false) !== $live) {
-        error_log('Katribo PayMongo session mismatch for ' . $row['reference']); return null;
+        error_log('Katribo PayMongo session mismatch for ' . $row['reference']);
+        return null;
     }
     foreach ($attrs['payments'] ?? [] as $payment) {
         $p = $payment['attributes'] ?? [];
@@ -244,7 +267,10 @@ function paymongo_signature_valid(string $header, string $body, ?bool &$livemode
     if (!isset($parts['t']) || !ctype_digit($parts['t']) || abs(($now ?? time()) - (int) $parts['t']) > 300) return false;
     $expected = hash_hmac('sha256', $parts['t'] . '.' . $body, $secret);
     foreach (['te' => false, 'li' => true] as $field => $mode) {
-        if (($parts[$field] ?? '') !== '' && hash_equals($expected, $parts[$field])) { $livemode = $mode; return true; }
+        if (($parts[$field] ?? '') !== '' && hash_equals($expected, $parts[$field])) {
+            $livemode = $mode;
+            return true;
+        }
     }
     return false;
 }

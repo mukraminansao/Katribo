@@ -1,0 +1,14 @@
+# Local backups and folders set aside for deletion
+_backups/
+.restoration/
+_to_delete/
+
+# Generated hosting package: contains admin logins, database settings and payment keys
+deploy/
+
+# Private settings and runtime state (payment keys, admin accounts); see admin/private/payments.php.example
+admin/private/*.php
+
+# Dependencies and logs
+node_modules/
+*.log

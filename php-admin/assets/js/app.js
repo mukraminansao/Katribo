@@ -23,8 +23,15 @@
 
     /* ---------------- Cart ---------------- */
     const CART_KEY = 'katribo.cart.v1';
+    // A saved cart from an older version (or edited by hand) must not break the page: keep well-formed lines only.
+    const loadCartItems = () => {
+        const saved = store.get(CART_KEY, []);
+        if (!Array.isArray(saved)) return [];
+        return saved.filter(i => i && typeof i.key === 'string' && typeof i.id === 'string' && typeof i.size === 'string'
+            && Array.isArray(i.addons) && Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 99);
+    };
     const Cart = {
-        items: store.get(CART_KEY, []),
+        items: loadCartItems(),
         listeners: new Set(),
 
         key(id, size, addons) { return [id, size, ...[...addons].sort()].join('|'); },
@@ -67,7 +74,7 @@
 
     // keep tabs in sync
     window.addEventListener('storage', e => {
-        if (e.key === CART_KEY) { Cart.items = store.get(CART_KEY, []); Cart.listeners.forEach(fn => fn(Cart)); }
+        if (e.key === CART_KEY) { Cart.items = loadCartItems(); Cart.listeners.forEach(fn => fn(Cart)); }
     });
 
     const renderCount = (bump = false) => {

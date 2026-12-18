@@ -2,7 +2,8 @@
 require_once __DIR__ . '/includes/config.php';
 require_once __DIR__ . '/includes/products.php';
 
-$p = product((string) ($_GET['id'] ?? ''));
+$requestedId = $_GET['id'] ?? '';
+$p = is_string($requestedId) ? product($requestedId) : null; // ?id[]=x would otherwise raise a warning
 if (!$p) {
     http_response_code(404);
 }
